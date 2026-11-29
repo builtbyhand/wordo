@@ -817,3 +817,61 @@
   .print-page { box-shadow: none !important; border: 0 !important; margin: 0 auto !important; page-break-after: always; break-after: page; }
   .print-page:last-child { page-break-after: auto; break-after: auto; }
 }
+
+/* ---- Show/Hide ¶ formatting marks (decorations only; no layout change) ---- */
+.wordo-show-marks .wordo-mark-para,
+.wordo-show-marks .wordo-mark-break {
+  /* zero-size box: the mark is drawn in the overflow, so toggling marks never changes the layout */
+  display: inline-block;
+  width: 0;
+  height: 0;
+  line-height: 0;
+  overflow: visible;
+  white-space: nowrap;
+  vertical-align: baseline;
+  color: #8A94A6;
+  font-family: Arial, sans-serif;
+  font-size: 0.9em;
+  font-weight: 400;
+  font-style: normal;
+  font-variant: normal;
+  letter-spacing: 0;
+  text-decoration: none;
+  text-transform: none;
+  -webkit-text-stroke: 0;
+  -webkit-text-fill-color: #8A94A6;
+  user-select: none;
+  pointer-events: none;
+}
+.wordo-show-marks .wordo-mark-space {
+  background-image: radial-gradient(circle, rgba(110, 120, 140, 0.9) 0.9px, transparent 1.3px);
+  background-repeat: no-repeat;
+  background-position: center 62%;
+}
+.wordo-show-marks .wordo-mark-nbsp {
+  background-image: radial-gradient(circle, rgba(110, 120, 140, 0.9) 2px, transparent 2.4px);
+  background-repeat: no-repeat;
+  background-position: center 30%;
+}
+.wordo-show-marks .wordo-tab::after {
+  content: "→";
+  color: #8A94A6;
+  font-family: Arial, sans-serif;
+  font-size: 0.8em;
+  font-weight: 400;
+  -webkit-text-fill-color: #8A94A6;
+}
+.wordo-show-marks .wordo-page-break {
+  position: relative; /* keeps the existing dashed line and spacing; only adds the label below */
+}
+.wordo-show-marks .wordo-page-break::after {
+  content: "Page Break";
+  position: absolute;
+  left: 50%;
+  top: -0.6em;
+  transform: translateX(-50%);
+  background: var(--page-bg, #fff);
+  padding: 0 6px;
+  font: 10px Arial, sans-serif;
+  color: #8A94A6;
+}

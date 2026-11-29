@@ -24,6 +24,7 @@ export interface PageSettings {
   pageColor?: string;
   watermarkText?: string;
   darkModePageWhite?: boolean;
+  design?: import('../services/docStyles').DocDesign;
 }
 
 export interface DocumentMetadata {

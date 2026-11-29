@@ -3,7 +3,7 @@ import { wordToCssLineHeight } from '../services/fontMetrics';
 
 export const FONT_SIZE_STEPS = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
 
-const getFontFallback = (font: string) => {
+export const getFontFallback = (font: string) => {
   const serifFonts = [
     'Times New Roman',
     'Georgia',
@@ -143,6 +143,12 @@ export const TypographyExtension = Extension.create({
               }
               return {};
             },
+          },
+          // Named paragraph style (see services/docStyles.ts); rendered as data-style so CSS can style it
+          styleId: {
+            default: null,
+            parseHTML: (element) => element.getAttribute('data-style') || null,
+            renderHTML: (attributes) => (attributes.styleId ? { 'data-style': attributes.styleId } : {}),
           },
           // Exact Word spacing in points (null = use the legacy boolean spaceBefore/spaceAfter)
           marginTop: {
@@ -317,13 +323,15 @@ export const TypographyExtension = Extension.create({
         () =>
         ({ editor, commands }: any) => {
           const current = editor.getAttributes('paragraph')?.spaceBefore;
-          return commands.updateAttributes('paragraph', { spaceBefore: !current });
+          const next = !current;
+          return commands.updateAttributes('paragraph', { spaceBefore: next, marginTop: next ? 12 : 0 });
         },
       toggleSpaceAfter:
         () =>
         ({ editor, commands }: any) => {
           const current = editor.getAttributes('paragraph')?.spaceAfter ?? true;
-          return commands.updateAttributes('paragraph', { spaceAfter: !current });
+          const next = !current;
+          return commands.updateAttributes('paragraph', { spaceAfter: next, marginBottom: next ? 8 : 0 });
         },
       indentParagraph:
         () =>

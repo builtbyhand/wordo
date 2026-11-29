@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { buildDocStylesCss } from '../services/docStyles';
 import { Editor, EditorContent } from '@tiptap/react';
 import { PageSettings } from '../types';
 import { FloatingMiniToolbar } from './FloatingMiniToolbar';
@@ -91,6 +92,18 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       ? '#1e1e1e'
       : pageSettings?.pageColor || '#ffffff';
   const watermarkText = pageSettings?.watermarkText;
+
+  // Rules for modified styles, themes and style sets (empty when nothing was changed from the built-in look)
+  useEffect(() => {
+    const css = buildDocStylesCss(pageSettings?.design);
+    let tag = document.getElementById('wordo-doc-styles') as HTMLStyleElement | null;
+    if (!tag) {
+      tag = document.createElement('style');
+      tag.id = 'wordo-doc-styles';
+      document.head.appendChild(tag);
+    }
+    tag.textContent = css;
+  }, [pageSettings?.design]);
 
   const isDarkPageBg = (hex: string) => {
     const c = hex.replace('#', '');

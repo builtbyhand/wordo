@@ -18,6 +18,10 @@ import CharacterCount from '@tiptap/extension-character-count';
 import { TypographyExtension } from './extensions/typography';
 import { PageBreak } from './extensions/pageBreak';
 import { TabNode, WordTableCell, WordTableHeader } from './extensions/wordFidelity';
+import { FormattingMarks } from './extensions/formattingMarks';
+import { StylesPane } from './components/StylesPane';
+import { ModifyStyleDialog } from './components/ModifyStyleDialog';
+import { DocDesign, effectiveProps, propsFromSelection, createStyleFromSelection, applyStyle, findStyle } from './services/docStyles';
 import { SearchHighlightExtension } from './extensions/searchHighlight';
 
 import { TitleBar } from './components/TitleBar';
@@ -136,13 +140,23 @@ export const App: React.FC = () => {
 
   // Initialize Tiptap Editor
   const [showFontManager, setShowFontManager] = useState(false);
+  const [showStylesPane, setShowStylesPane] = useState(false);
+  const [styleDialog, setStyleDialog] = useState<{ mode: 'modify' | 'create'; id?: string } | null>(null);
 
   // Load the fonts the user imported before anything is drawn, and open the manager from the font box
   useEffect(() => {
     userFonts.init();
     const open = () => setShowFontManager(true);
+    const openStyles = () => setShowStylesPane(true);
+    const openStyleDialog = (e: Event) => setStyleDialog((e as CustomEvent).detail);
     window.addEventListener('wordo:open-font-manager', open);
-    return () => window.removeEventListener('wordo:open-font-manager', open);
+    window.addEventListener('wordo:open-styles-pane', openStyles);
+    window.addEventListener('wordo:style-dialog', openStyleDialog);
+    return () => {
+      window.removeEventListener('wordo:open-font-manager', open);
+      window.removeEventListener('wordo:open-styles-pane', openStyles);
+      window.removeEventListener('wordo:style-dialog', openStyleDialog);
+    };
   }, []);
 
   const editor = useEditor({
@@ -176,6 +190,7 @@ export const App: React.FC = () => {
       WordTableHeader,
       WordTableCell,
       TabNode,
+      FormattingMarks,
       Subscript,
       Superscript,
       TaskList,
@@ -858,6 +873,27 @@ export const App: React.FC = () => {
     setIsDirty(true);
   };
 
+  // Styles, themes and spacing live in pageSettings.design; the editor reads them through its storage
+  useEffect(() => {
+    if (editor) (editor.storage as any).docDesign = pageSettings.design;
+  }, [editor, pageSettings.design]);
+
+  const changeDesign = (design: DocDesign) => handleUpdatePageSettings({ ...pageSettings, design });
+
+  const saveStyleDialog = (name: string, props: any) => {
+    if (!editor || !styleDialog) return;
+    const design = pageSettings.design || {};
+    if (styleDialog.mode === 'create') {
+      const def = { ...createStyleFromSelection(editor, design, name), props };
+      const next: DocDesign = { ...design, custom: [...(design.custom || []), def] };
+      changeDesign(next);
+      applyStyle(editor, next, def.id);
+    } else if (styleDialog.id) {
+      changeDesign({ ...design, overrides: { ...(design.overrides || {}), [styleDialog.id]: props } });
+    }
+    setStyleDialog(null);
+  };
+
   const handleConfirmSaveAndClose = async () => {
     const saved = await handleSave();
     if (saved) {
@@ -1092,6 +1128,18 @@ export const App: React.FC = () => {
           }}
         />
 
+        {/* Styles pane (docked, like Word) */}
+        {showStylesPane && !isFocusMode && (
+          <div className="no-print">
+            <StylesPane
+              editor={editor}
+              design={pageSettings.design}
+              onChangeDesign={changeDesign}
+              onClose={() => setShowStylesPane(false)}
+            />
+          </div>
+        )}
+
         {/* Proofing / Spell Check Assistant */}
         {showSpellCheck && !isFocusMode && (
           <div className="no-print">
@@ -1125,6 +1173,20 @@ export const App: React.FC = () => {
 
       {/* Dialog Modals */}
       <FontManagerDialog open={showFontManager} onClose={() => setShowFontManager(false)} />
+      <ModifyStyleDialog
+        open={!!styleDialog}
+        mode={styleDialog?.mode || 'modify'}
+        name={styleDialog?.mode === 'modify' ? findStyle(pageSettings.design, styleDialog.id || '')?.name || '' : ''}
+        initial={
+          !styleDialog || !editor
+            ? {}
+            : styleDialog.mode === 'modify'
+            ? effectiveProps(pageSettings.design, styleDialog.id || '')
+            : propsFromSelection(editor, pageSettings.design)
+        }
+        onSave={saveStyleDialog}
+        onClose={() => setStyleDialog(null)}
+      />
       <BackstageView
         isOpen={showBackstage}
         onClose={() => setShowBackstage(false)}

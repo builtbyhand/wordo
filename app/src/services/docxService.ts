@@ -29,6 +29,7 @@ import {
   HeightRule,
 } from 'docx';
 import { PlatformService } from './platform';
+import { DocDesign, StyleProps, allStyles, effectiveProps, findStyle } from './docStyles';
 
 export class DocxService {
   /**
@@ -93,6 +94,60 @@ export class DocxService {
   /**
    * Exports document content to a real .docx file with full OpenXML parity.
    */
+  // Styles/theme of the document being exported (set at the start of exportDocx)
+  private static exportDesign?: DocDesign;
+
+  private static wordStyleId(id: string): string {
+    const known: Record<string, string> = {
+      Normal: 'Normal', NoSpacing: 'NoSpacing', Subtitle: 'Subtitle', IntenseQuote: 'IntenseQuote', ListParagraph: 'ListParagraph',
+      Title: 'Title', Heading1: 'Heading1', Heading2: 'Heading2', Heading3: 'Heading3',
+    };
+    return known[id] || `Custom${id.replace(/[^a-zA-Z0-9]/g, '')}`;
+  }
+
+  private static styleToDocx(p: StyleProps): { run: any; paragraph: any } {
+    const border = (b?: { width: number; color: string; style?: string }) =>
+      b ? { style: b.style === 'double' ? BorderStyle.DOUBLE : b.style === 'dashed' ? BorderStyle.DASHED : BorderStyle.SINGLE, size: Math.max(2, Math.round(b.width * 6)), color: this.toHex(b.color) || '000000', space: 1 } : undefined;
+    const bT = border(p.borderTop), bB = border(p.borderBottom);
+    const fill = this.toHex(p.background);
+    return {
+      run: {
+        font: p.fontFamily, size: p.fontSize ? Math.round(p.fontSize * 2) : undefined, color: this.toHex(p.color),
+        bold: p.bold, italics: p.italic, underline: p.underline ? {} : undefined,
+        allCaps: p.allCaps, smallCaps: p.smallCaps, characterSpacing: p.letterSpacing ? Math.round(p.letterSpacing * 20) : undefined,
+      },
+      paragraph: {
+        alignment: p.align ? this.getAlignment(p.align) : undefined,
+        spacing: {
+          before: p.spaceBefore !== undefined ? Math.round(p.spaceBefore * 20) : undefined,
+          after: p.spaceAfter !== undefined ? Math.round(p.spaceAfter * 20) : undefined,
+          line: p.lineHeight ? Math.round(p.lineHeight * 240) : undefined,
+        },
+        indent: p.indentLeft ? { left: Math.round(p.indentLeft * 15) } : undefined,
+        border: bT || bB ? { top: bT, bottom: bB } : undefined,
+        shading: fill ? { type: ShadingType.CLEAR, color: 'auto', fill } : undefined,
+      },
+    };
+  }
+
+  /** Word styles for everything that differs from the built-in look (modified styles, themes, custom styles). */
+  private static buildDocxStyles(design?: DocDesign): any {
+    if (!design) return undefined;
+    const out: any = { default: {}, paragraphStyles: [] };
+    const defaults: Record<string, string> = { Normal: 'document', Heading1: 'heading1', Heading2: 'heading2', Heading3: 'heading3', Title: 'title', ListParagraph: 'listParagraph' };
+    for (const def of allStyles(design)) {
+      if (def.block === 'quote') continue;
+      const props = effectiveProps(design, def.id);
+      const changed = !def.builtIn || Object.keys(props).length > 0;
+      if (!changed || Object.keys(props).length === 0) continue;
+      const { run, paragraph } = this.styleToDocx(props);
+      if (defaults[def.id]) out.default[defaults[def.id]] = { run, paragraph };
+      else out.paragraphStyles.push({ id: this.wordStyleId(def.id), name: def.name, basedOn: 'Normal', next: 'Normal', quickFormat: true, run, paragraph });
+    }
+    if (!out.paragraphStyles.length) delete out.paragraphStyles;
+    return Object.keys(out.default).length || out.paragraphStyles ? out : undefined;
+  }
+
   public static async exportDocx(
     editorJson: any,
     _editorHtml: string,
@@ -101,6 +156,7 @@ export class DocxService {
     destinationPath?: string
   ): Promise<string | false> {
     try {
+      this.exportDesign = pageSettings?.design;
       const docChildren: (Paragraph | Table)[] = [];
       const numberingConfigs: any[] = [];
       let listCounter = 0;
@@ -211,6 +267,7 @@ export class DocxService {
         title: filename.replace(/\.docx$/i, ''),
         description: 'Created with Wordo',
         numbering: numberingConfigs.length > 0 ? { config: numberingConfigs } : undefined,
+        styles: this.buildDocxStyles(pageSettings?.design),
         sections: [
           {
             properties: sectionProps,
@@ -301,21 +358,27 @@ export class DocxService {
 
     switch (node.type) {
       case 'paragraph': {
-        const runs = this.extractParagraphRuns(node.content);
+        const styleId: string | undefined = node.attrs?.styleId || undefined;
+        const styled = !!styleId && !!findStyle(this.exportDesign, styleId);
+        const runs = this.extractParagraphRuns(node.content, { inherit: styled });
         const alignment = this.getAlignment(node.attrs?.textAlign);
+        // Paragraphs without their own spacing follow their style (or the document's Normal style)
+        const normal = effectiveProps(this.exportDesign, 'Normal');
+        const base = styled ? undefined : normal;
         // lineHeight is stored as Word's line multiple (1.0 = single); default is Word's 1.08
         const lineSpacing = node.attrs?.lineHeight
           ? Math.round(parseFloat(node.attrs.lineHeight) * 240)
-          : 259;
+          : styled ? undefined : Math.round((base?.lineHeight ?? 1.08) * 240);
         const indentLeft = node.attrs?.indent
           ? Math.round(node.attrs.indent * 360)
           : undefined;
 
-        const before = node.attrs?.marginTop != null ? Math.round(node.attrs.marginTop * 20) : node.attrs?.spaceBefore ? 240 : 0;
-        const after = node.attrs?.marginBottom != null ? Math.round(node.attrs.marginBottom * 20) : node.attrs?.spaceAfter === false ? 0 : 160;
+        const before = node.attrs?.marginTop != null ? Math.round(node.attrs.marginTop * 20) : node.attrs?.spaceBefore ? 240 : styled ? undefined : Math.round((base?.spaceBefore ?? 0) * 20);
+        const after = node.attrs?.marginBottom != null ? Math.round(node.attrs.marginBottom * 20) : node.attrs?.spaceAfter === false ? 0 : styled ? undefined : Math.round((base?.spaceAfter ?? 8) * 20);
 
         return new Paragraph({
           children: runs,
+          style: styled ? this.wordStyleId(styleId!) : undefined,
           alignment,
           indent: indentLeft ? { left: indentLeft } : undefined,
           spacing: { before, after, line: lineSpacing },
@@ -330,7 +393,9 @@ export class DocxService {
 
       case 'heading': {
         const level = node.attrs?.level || 1;
-        const runs = this.extractParagraphRuns(node.content);
+        const headingStyleId = `Heading${Math.min(Math.max(Number(level) || 1, 1), 3)}`;
+        const headingStyled = Object.keys(effectiveProps(this.exportDesign, headingStyleId)).length > 0;
+        const runs = this.extractParagraphRuns(node.content, { inherit: true });
         const headingLevels = [
           HeadingLevel.HEADING_1,
           HeadingLevel.HEADING_2,
@@ -346,7 +411,7 @@ export class DocxService {
           children: runs,
           heading: headingLevel,
           alignment,
-          spacing: { before: 240, after: 120 },
+          spacing: headingStyled ? undefined : { before: 240, after: 120 },
         });
       }
 
@@ -651,7 +716,10 @@ export class DocxService {
     return undefined;
   }
 
-  private static extractParagraphRuns(content: any[] | undefined): (TextRun | ExternalHyperlink | ImageRun)[] {
+  private static extractParagraphRuns(
+    content: any[] | undefined,
+    opts: { inherit?: boolean } = {}
+  ): (TextRun | ExternalHyperlink | ImageRun)[] {
     if (!content || !Array.isArray(content)) return [];
 
     const runs: (TextRun | ExternalHyperlink | ImageRun)[] = [];
@@ -666,7 +734,8 @@ export class DocxService {
         let linkHref: string | null = null;
         let highlightFill: string | undefined = undefined;
         let color: string | undefined = undefined;
-        let font = 'Aptos';
+        // Text in a styled paragraph (heading, Title, custom style) inherits the style's font; plain text uses the Normal font
+        let font: string | undefined = opts.inherit ? undefined : effectiveProps(this.exportDesign, 'Normal').fontFamily || 'Aptos';
         let size: number | undefined = undefined;
 
         if (item.marks && Array.isArray(item.marks)) {
@@ -702,10 +771,10 @@ export class DocxService {
 
         const textRun = new TextRun({
           text: item.text || '',
-          bold,
-          italics,
+          bold: bold || undefined,
+          italics: italics || undefined,
           underline: underline ? {} : undefined,
-          strike,
+          strike: strike || undefined,
           subScript: subScript ? true : undefined,
           superScript: superScript ? true : undefined,
           shading: highlightFill ? { type: ShadingType.CLEAR, color: 'auto', fill: highlightFill } : undefined,

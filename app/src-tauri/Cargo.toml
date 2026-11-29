@@ -1,6 +1,6 @@
 [package]
 name = "wordo"
-version = "2.0.4"
+version = "2.0.5"
 description = "Premium Cross-Platform Desktop Word Processor"
 authors = ["Wordo"]
 edition = "2021"

@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useRef, useReducer } from 'react';
 import { useUserFonts } from '../services/userFonts';
+import { DesignTab } from './DesignTab';
+import { StylesGalleryMore } from './StylesGalleryMore';
+import { effectiveFormat, getActiveStyleId, applyStyle } from '../services/docStyles';
+import { formattingMarksVisible } from '../extensions/formattingMarks';
 import {
   Scissors,
   Copy,
@@ -622,7 +626,7 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   onRename,
   onOpenInfo,
 }) => {
-  const [activeTab, setActiveTab] = useState<'home' | 'insert' | 'layout' | 'references' | 'review' | 'view' | 'help' | 'table'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'insert' | 'design' | 'layout' | 'references' | 'review' | 'view' | 'help' | 'table'>('home');
   const [showFileDropdown, setShowFileDropdown] = useState(false);
   const [isSimplifiedRibbon, setIsSimplifiedRibbon] = useState(false);
   const [isRibbonCollapsed, setIsRibbonCollapsed] = useState(false);
@@ -801,11 +805,12 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
   if (!editor) return null;
 
   const isTableActive = editor.isActive('table');
-  const textStyleAttrs = editor.getAttributes('textStyle');
-  const blockAttrs = editor.getAttributes(editor.isActive('heading') ? 'heading' : 'paragraph');
-  // Run formatting wins; fall back to the paragraph's own font/size (imported documents set both)
-  const currentFontSize = textStyleAttrs?.fontSize || blockAttrs?.fontSize || '11';
-  const currentFontFamily = textStyleAttrs?.fontFamily || blockAttrs?.fontFamily || selectedFont;
+  // Run formatting wins, then the paragraph's own font/size, then the paragraph style's (Heading, Title, theme fonts...)
+  const effFormat = effectiveFormat(editor, pageSettings?.design);
+  const activeStyleId = getActiveStyleId(editor);
+  const marksOn = formattingMarksVisible(editor.state);
+  const currentFontSize = effFormat.fontSize || '11';
+  const currentFontFamily = effFormat.fontFamily || selectedFont;
 
   const toggleFormatting = (mark: 'bold' | 'italic' | 'underline' | 'strike' | 'subscript' | 'superscript') => {
     if (!editor) return;
@@ -1270,6 +1275,7 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
           {[
             { id: 'home', label: 'Home' },
             { id: 'insert', label: 'Insert' },
+            { id: 'design', label: 'Design' },
             { id: 'layout', label: 'Layout' },
             { id: 'references', label: 'References' },
             { id: 'review', label: 'Review' },
@@ -1335,6 +1341,11 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
       {!isRibbonCollapsed && (
         <div className="h-[84px] bg-[var(--surface-primary)] border-b border-[var(--border-color)] px-3 py-1 flex items-stretch justify-between overflow-visible text-xs text-[var(--text-primary)] transition-all">
           <div className="flex items-stretch space-x-1 flex-1">
+        {/* DESIGN TAB */}
+        {activeTab === 'design' && (
+          <DesignTab editor={editor} pageSettings={pageSettings} onUpdatePageSettings={onUpdatePageSettings} />
+        )}
+
         {/* HOME TAB */}
         {activeTab === 'home' && (
           <>
@@ -1986,6 +1997,22 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
 
                 <div className="w-[1px] h-3 bg-gray-300 dark:bg-gray-600 mx-0.5" />
 
+                {/* Show/Hide ¶ formatting marks */}
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => (editor.commands as any).toggleFormattingMarks()}
+                  title="Show/Hide ¶ (Ctrl+Shift+8)"
+                  className={`p-1 rounded ${
+                    marksOn
+                      ? 'bg-[var(--selection-bg)] text-[var(--accent-color)] font-medium rounded-[var(--radius-sm)]'
+                      : 'hover:bg-[var(--hover-bg)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Pilcrow className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="w-[1px] h-3 bg-gray-300 dark:bg-gray-600 mx-0.5" />
+
                 {/* Line Spacing */}
                 <div className="relative">
                   <button
@@ -2066,9 +2093,9 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
             <div className="flex flex-col justify-between h-full px-1">
               <div className="flex items-center space-x-1">
               <button
-                onClick={() => editor.chain().focus().setParagraph().run()}
+                onClick={() => applyStyle(editor, pageSettings?.design, 'Normal')}
                 className={`flex flex-col items-start px-2 py-1 rounded border min-w-[62px] text-left transition-colors ${
-                  !editor.isActive('heading') && !editor.isActive('blockquote')
+                  activeStyleId === 'Normal'
                     ? 'border-[var(--accent-color)] bg-[var(--selection-bg)] text-[var(--accent-color)]'
                     : 'border-[var(--border-color)] hover:bg-[var(--hover-bg)] text-[var(--text-primary)]'
                 }`}
@@ -2078,15 +2105,12 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
               </button>
 
               <button
-                onClick={() => {
-                  editor
-                    .chain()
-                    .focus()
-                    .setParagraph()
-                    .updateAttributes('paragraph', { spaceAfter: false, lineHeight: '1.0' })
-                    .run();
-                }}
-                className="flex flex-col items-start px-2 py-1 rounded border border-[var(--border-color)] hover:bg-[var(--hover-bg)] text-[var(--text-primary)] min-w-[70px] text-left transition-colors"
+                onClick={() => applyStyle(editor, pageSettings?.design, 'NoSpacing')}
+                className={`flex flex-col items-start px-2 py-1 rounded border min-w-[70px] text-left transition-colors ${
+                  activeStyleId === 'NoSpacing'
+                    ? 'border-[var(--accent-color)] bg-[var(--selection-bg)] text-[var(--accent-color)]'
+                    : 'border-[var(--border-color)] hover:bg-[var(--hover-bg)] text-[var(--text-primary)]'
+                }`}
               >
                 <span className="text-[12px] font-medium leading-none">AaBbCc</span>
                 <span className="text-[10px] text-[var(--text-secondary)] mt-1">No Spacing</span>
@@ -2131,16 +2155,12 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
               </button>
 
               <button
-                onClick={() => {
-                  editor
-                    .chain()
-                    .focus()
-                    .setParagraph()
-                    .setMark('textStyle', { fontSize: '26', fontFamily: 'Aptos' })
-                    .setColor('#007AFF')
-                    .run();
-                }}
-                className="flex flex-col items-start px-2 py-1 rounded border border-[var(--border-color)] hover:bg-[var(--hover-bg)] text-[var(--text-primary)] min-w-[55px] text-left transition-colors"
+                onClick={() => applyStyle(editor, pageSettings?.design, 'Title')}
+                className={`flex flex-col items-start px-2 py-1 rounded border min-w-[55px] text-left transition-colors ${
+                  activeStyleId === 'Title'
+                    ? 'border-[var(--accent-color)] bg-[var(--selection-bg)] text-[var(--accent-color)]'
+                    : 'border-[var(--border-color)] hover:bg-[var(--hover-bg)] text-[var(--text-primary)]'
+                }`}
               >
                 <span className="text-[14px] font-light text-[var(--accent-color)] leading-none">Title</span>
                 <span className="text-[10px] text-[var(--text-secondary)] mt-1">Title</span>
@@ -2157,11 +2177,12 @@ export const RibbonToolbar: React.FC<RibbonToolbarProps> = ({
                 <span className="text-[11px] italic font-serif leading-none">"Quote"</span>
                 <span className="text-[10px] text-[var(--text-secondary)] mt-1">Quote</span>
               </button>
+              <StylesGalleryMore editor={editor} design={pageSettings?.design} />
               </div>
               <div className="flex items-center justify-center space-x-1 text-[10px] text-[var(--text-muted)] font-medium tracking-wide">
                 <span>Styles</span>
                 <button
-                  onClick={onOpenSettings}
+                  onClick={() => window.dispatchEvent(new CustomEvent('wordo:open-styles-pane'))}
                   onMouseDown={(e) => e.preventDefault()}
                   title="Styles pane"
                   className="p-0.5 hover:bg-[var(--hover-bg)] text-[var(--text-primary)] rounded"
